@@ -6,6 +6,7 @@ report them to the user.
 """
 
 import asyncio
+import json
 import logging
 import uuid
 from pathlib import Path
@@ -280,6 +281,23 @@ async def cleanup_file(file_path: Path) -> None:
         logger.info(f"Cleaned up: {file_path.name}")
     except Exception as e:
         logger.error(f"Cleanup error: {e}")
+
+
+async def read_video_description(video_path: Path) -> str:
+    """Read the original post text from the yt-dlp metadata.
+
+    :param video_path: Downloaded media file.
+    :return: Description, or an empty string when unavailable.
+    """
+    try:
+        async with aiofiles.open(video_path.with_suffix(".info.json"), encoding="utf-8") as source:
+            metadata = json.loads(await source.read())
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        logger.warning("Could not read the video description")
+        return ""
+
+    description = metadata.get("description") if isinstance(metadata, dict) else None
+    return description.strip() if isinstance(description, str) else ""
 
 
 async def cleanup_info_json(video_path: Path) -> None:

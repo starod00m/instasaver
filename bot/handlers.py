@@ -9,6 +9,7 @@ and ``stats_tracker`` in :mod:`bot.__main__`.
 import asyncio
 import logging
 import re
+from html import escape
 from pathlib import Path
 from typing import Optional
 
@@ -24,12 +25,14 @@ from bot.downloader import (
     cleanup_info_json,
     download_video,
     get_video_dimensions,
+    read_video_description,
 )
 from bot.stats import GoogleSheetsStats
 
 logger = logging.getLogger(__name__)
 
 router = Router(name="instasaver")
+VIDEO_CAPTION_LIMIT = 1024
 
 
 INSTAGRAM_REELS_PATTERN = re.compile(
@@ -249,12 +252,12 @@ async def handle_message(
             f"Video downloaded: {video_path.name} ({video_path.stat().st_size // 1024} KB)"
         )
 
-        # Keep the source URL and, when available, the sender's mention visible
-        # even after the original message is deleted.
-        username = message.from_user.username
-        caption = f"Источник: {video_url}"
-        if username is not None:
-            caption = f"@{username}\n{caption}"
+        caption = _video_caption(
+            username=message.from_user.username,
+            url=video_url,
+            platform=platform,
+            description=await read_video_description(video_path=video_path),
+        )
 
         width, height = await get_video_dimensions(video_path=video_path)
         logger.debug(f"Video dimensions: {width}x{height}")
@@ -267,6 +270,7 @@ async def handle_message(
                 width=width if width > 0 else None,
                 height=height if height > 0 else None,
                 caption=caption,
+                parse_mode="HTML",
             )
             await status_message.delete()
             try:
@@ -281,6 +285,7 @@ async def handle_message(
                 width=width if width > 0 else None,
                 height=height if height > 0 else None,
                 caption=caption,
+                parse_mode="HTML",
             )
             await status_message.delete()
 
@@ -304,6 +309,33 @@ async def handle_message(
         if video_path is not None:
             await cleanup_info_json(video_path=video_path)
             await cleanup_file(file_path=video_path)
+
+
+def _video_caption(username: str | None, url: str, platform: str, description: str) -> str:
+    """Format a Telegram HTML caption within the visible text limit.
+
+    :param username: Telegram username of the sender, when public.
+    :param url: Original video link.
+    :param platform: Display name for the source link.
+    :param description: Original post text with outer whitespace removed.
+    :return: Caption with an optional expandable quotation.
+    """
+    prefix = f"@{username} · " if username else ""
+    label = f"Открыть в {platform}"
+    header = f'{escape(prefix)}<a href="{escape(url)}">{escape(label)}</a>'
+    if not description:
+        return header
+
+    available = VIDEO_CAPTION_LIMIT - len(prefix + label + "\n")
+    if len(description) > available:
+        end = available - 1
+        excerpt = description[:end]
+        if not description[end].isspace():
+            words = excerpt.rsplit(maxsplit=1)
+            if len(words) == 2 and not excerpt[-1].isspace():
+                excerpt = words[0]
+        description = f"{excerpt.rstrip()}…"
+    return f"{header}\n<blockquote expandable>{escape(description)}</blockquote>"
 
 
 def _ytdlp_error_detail(error_msg: Optional[str]) -> Optional[str]:
