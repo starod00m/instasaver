@@ -311,6 +311,24 @@ async def handle_message(
             await cleanup_file(file_path=video_path)
 
 
+def _without_hashtags(description: str) -> str:
+    """Remove hashtag words while preserving links and paragraph breaks.
+
+    :param description: Original post text.
+    :return: Text suitable for the expandable quotation.
+    """
+    lines = []
+    for line in description.splitlines():
+        cleaned = re.sub(r"((?:https?://|www\.)\S+)|#\w+", r"\1", line, flags=re.IGNORECASE)
+        if cleaned != line:
+            cleaned = re.sub(r"[^\S\n]+", " ", cleaned).strip()
+            cleaned = re.sub(r" +(?=[,.;:!?])", "", cleaned)
+            if not cleaned:
+                continue
+        lines.append(cleaned)
+    return "\n".join(lines).strip()
+
+
 def _video_caption(username: str | None, url: str, platform: str, description: str) -> str:
     """Format a Telegram HTML caption within the visible text limit.
 
@@ -323,6 +341,7 @@ def _video_caption(username: str | None, url: str, platform: str, description: s
     prefix = f"@{username} · " if username else ""
     label = f"Открыть в {platform}"
     header = f'{escape(prefix)}<a href="{escape(url)}">{escape(label)}</a>'
+    description = _without_hashtags(description=description)
     if not description:
         return header
 
